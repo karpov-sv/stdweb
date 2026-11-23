@@ -573,6 +573,9 @@
     {% endif %}
     {% endif %}
     <div class="mb-2 {% if task.celery_id %}sticky-top bg-body border-bottom pb-2{% endif %}">
+      {% if user.is_staff %}
+        <a href="{% url 'action_log' %}?query={{ task.id }}" class="text-muted text-decoration-none" title="Recent actions with this task"><i class="fa fa-history"></i></a>
+      {% endif %}
       State:
       {% if task.celery_id %}
         <span class="spinner-border spinner-border-sm text-primary" role="status"></span>

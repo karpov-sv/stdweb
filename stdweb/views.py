@@ -2,6 +2,7 @@ from django.http import HttpResponse, FileResponse, HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.conf import settings
+from django.db.models import Q
 
 from django.contrib import messages
 
@@ -748,14 +749,50 @@ def profile(request):
     return TemplateResponse(request, 'profile.html', context=context)
 
 
+def filter_action_log_by_query(logs, query):
+    """
+    Filter action log entries by the query string.
+
+    Every whitespace-separated token must match. Integer tokens match task ids,
+    the rest match task filenames or titles, usernames, or action types.
+    """
+    for token in (query or '').split():
+        if token.isdigit():
+            # task_id_ref survives task deletion, task FK covers entries without it
+            logs = logs.filter(Q(task_id_ref=int(token)) | Q(task_id=int(token)))
+        else:
+            # Action codes matching the token by either code or display name
+            actions = [code for code, name in models.ActionLog.ACTION_TYPES
+                       if token.lower() in code.lower() or token.lower() in name.lower()]
+            logs = logs.filter(
+                Q(task__original_name__icontains=token) |
+                Q(task__title__icontains=token) |
+                # Deleted tasks keep their filename in the details
+                Q(details__original_name__icontains=token) |
+                Q(user__username__icontains=token) |
+                Q(user__first_name__icontains=token) |
+                Q(user__last_name__icontains=token) |
+                Q(action__in=actions)
+            )
+
+    return logs
+
+
 @staff_member_required
-def action_log(request, length=20):
-    """Simple read-only view of recent action log entries (staff only)."""
+def action_log(request, length=100):
+    """Simple read-only view of recent action log entries (staff only), optionally filtered."""
     import json
     import humanize
 
-    # Get latest 20 entries
-    logs = models.ActionLog.objects.order_by('-timestamp')[:length]
+    logs = models.ActionLog.objects.order_by('-timestamp')
+
+    form = forms.ActionLogFilterForm(request.GET)
+    query = form.cleaned_data.get('query') if form.is_valid() else None
+
+    if query:
+        logs = filter_action_log_by_query(logs, query)
+
+    logs = logs.select_related('user', 'task')[:length]
 
     # Format the logs for display
     formatted_logs = []
@@ -776,6 +813,9 @@ def action_log(request, length=20):
 
     context = {
         'logs': formatted_logs,
+        'length': length,
+        'query': query,
+        'form': form,
     }
 
     return TemplateResponse(request, 'action_log.html', context=context)

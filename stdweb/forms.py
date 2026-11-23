@@ -174,6 +174,22 @@ class TasksFilterForm(forms.Form):
         )
 
 
+class ActionLogFilterForm(forms.Form):
+    query = forms.CharField(max_length=250, required=False, label="Filter Actions")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.helper = FormHelper()
+        self.helper.form_method = 'GET'
+        self.helper.form_action = 'action_log'
+        self.helper.form_show_labels = False
+        self.helper.layout = Layout(
+            InlineField(
+                PrependedText('query', 'Filter:', placeholder='Search actions by task ids, filenames, titles, usernames or action types'),
+            ),
+        )
+
+
 class TasksActionsForm(forms.Form):
     tasks = MultipleChoiceFieldNoValidation(required=False, widget=forms.CheckboxSelectMultiple)
     referer = forms.CharField(widget=forms.HiddenInput())

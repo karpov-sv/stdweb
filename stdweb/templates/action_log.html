@@ -1,4 +1,5 @@
 {% extends "template.html" %}
+{% load crispy_forms_tags %}
 
 {% block ptitle %}
   Action Log : STDWeb
@@ -7,10 +8,12 @@
 {% block title %}Action Log{% endblock %}
 
 {% block content %}
-  <div class="row mb-3">
+  {% crispy form %}
+
+  <div class="row">
     <div class="col">
-      <p class="text-muted">
-        Showing the 20 most recent user actions. For full log access and filtering, visit the
+      <p class="text-muted mb-1">
+        Showing the {{ length }} most recent user actions{% if query %} matching the filter (<a href="{% url 'action_log' %}">show all</a>){% endif %}. For full log access and filtering, visit the
         <a href="{% url 'admin:stdweb_actionlog_changelist' %}" class="alert-link">Admin Panel</a>.
       </p>
     </div>
@@ -88,17 +91,6 @@
           <p>No action log entries found.</p>
         </div>
       {% endif %}
-    </div>
-  </div>
-
-  <div class="row mt-4">
-    <div class="col">
-      <p class="text-muted small">
-        <i class="fa fa-info-circle"></i>
-        This is a read-only view limited to recent entries.
-        For comprehensive log management, date filtering, and search capabilities,
-        please use the <a href="{% url 'admin:stdweb_actionlog_changelist' %}">Admin Panel</a>.
-      </p>
     </div>
   </div>
 {% endblock %}
