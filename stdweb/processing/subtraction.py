@@ -129,6 +129,14 @@ def fit_mixing_coefficient(tmpls, tmask, obj, m, origin, shape, fwhm,
     idx = (xs > margin) & (ys > margin) & (xs < shape[1] - margin) & (ys < shape[0] - margin)
     idx &= np.isfinite(flux0) & (flux0 > 0) & np.asarray(m['idx'])
 
+    # The stars on the masked template pixels may not be measured. It also keeps the
+    # fully masked templates, e.g. not covering the sub-image, from reaching the
+    # background estimation that fails on them
+    if tmask is not None:
+        xi = np.clip(np.round(xs).astype(int), 0, shape[1] - 1)
+        yi = np.clip(np.round(ys).astype(int), 0, shape[0] - 1)
+        idx &= ~tmask[yi, xi]
+
     if np.sum(idx) < min_stars:
         log("Too few catalogue stars in the sub-image to fit the mixing coefficient")
         return None
@@ -165,7 +173,9 @@ def fit_mixing_coefficient(tmpls, tmask, obj, m, origin, shape, fwhm,
     for _ in range(5):
         c = np.linalg.lstsq(A[good]*w[good,None], f0[good]*w[good], rcond=None)[0]
         res = 1 - A.dot(c)/f0
-        good1 = good & (np.abs(res) < 3*mad_std(res[good]))
+        # Centered on the median, as the outliers may shift the bulk of the residuals
+        # away from zero, and then it would reject the good stars instead of them
+        good1 = good & (np.abs(res - np.median(res[good])) < 3*mad_std(res[good]))
         if np.all(good1 == good) or np.sum(good1) < min_stars:
             break
         good = good1
@@ -224,6 +234,10 @@ def combine_templates(tmpl1, tmask1, tmpl2, tmask2, obj, m, origin, shape,
     log = (verbose if callable(verbose) else print) if verbose else lambda *args,**kwargs: None
 
     tmask = tmask1 | tmask2
+
+    if np.all(tmask1) or np.all(tmask2):
+        log("Warning: one of the templates is fully masked, not combining them")
+        return None
 
     # Bring both templates to the same PSF by blurring the sharper one
     fwhm1 = measure_template_fwhm(tmpl1, mask=tmask1, bg_size=bg_size, gain=gain,
