@@ -79,7 +79,27 @@ def get_time_range(header):
     return None
 
 
-def stack_images(filenames, outname, config, verbose=True):
+def find_sources(image, thresh=5.0, minarea=5):
+    """Detect sources in the image the same way astroalign does.
+
+    Returns (N, 2) array of their (x, y) positions sorted by decreasing flux,
+    suitable for passing to astroalign.find_transform().
+    """
+    try:
+        image = np.ascontiguousarray(image, dtype=np.double)
+        mask = ~np.isfinite(image)
+        bg = sep.Background(image, mask=mask)
+        image = image - bg.back()
+        image[mask] = 0
+        # Absolute threshold as in astroalign - sep_x interprets err differently
+        obj = sep.extract(image, thresh*bg.globalrms, minarea=minarea)
+        obj = obj[np.argsort(-obj['flux'])]
+        return np.array([obj['x'], obj['y']]).T
+    except Exception:
+        return np.zeros((0, 2))
+
+
+def stack_images(filenames, outname, config, verbose=True, max_ref_candidates=5):
     # Simple wrapper around print for logging in verbose mode only
     log = (verbose if callable(verbose) else print) if verbose else lambda *args,**kwargs: None
 
@@ -93,9 +113,6 @@ def stack_images(filenames, outname, config, verbose=True):
 
     cleanup_paths(cleanup_inspect, basepath=basepath)
 
-    wcs0 = None
-    header0 = None
-
     images = []
     times = []
 
@@ -104,15 +121,17 @@ def stack_images(filenames, outname, config, verbose=True):
     if config.get('stack_subtract_bg', True):
         log('Will subtract the background from individual images while stacking')
 
+    # First pass: load and pre-process all frames, so that the reference may
+    # be chosen among them
+    frames = []
+
     for i,filename in enumerate(filenames):
         image,header = fits.getdata(filename, header=True)
 
         mask = ~np.isfinite(image)
 
         time_range = get_time_range(header)
-        if time_range is not None:
-            times.extend(time_range)
-        else:
+        if time_range is None:
             log(f"({i+1}/{len(filenames)}) {filename} has no usable observation time")
 
         # Cosmics
@@ -138,41 +157,103 @@ def stack_images(filenames, outname, config, verbose=True):
             log(f"({i+1}/{len(filenames)}) {filename} has a broken WCS "
                 "(pixel scale too large), ignoring it")
 
-        if header0 is None:
-            header0 = header
-            wcs0 = wcs if usable_wcs else None
+        frames.append(dict(filename=filename, image=image, header=header,
+                           wcs=wcs if usable_wcs else None, time_range=time_range))
 
-            if wcs0 is not None:
-                log(f"Using ({i+1}/{len(filenames)}) {filename} as a reference pixel grid")
-            else:
-                log(f"Using ({i+1}/{len(filenames)}) {filename} as a reference pixel grid "
-                    "(no usable WCS, will align the rest with astroalign)")
+    # Choose the reference frame. If any frame has a usable WCS, use the first
+    # such one so that the rest may be re-projected, and align only frames
+    # without WCS onto it. Otherwise everything is aligned with astroalign, and
+    # we try the frames with most detected sources as a reference, keeping the
+    # one onto which most other frames align - matching onto a poor (e.g.
+    # cloudy) frame easily fails.
+    has_wcs = [frame['wcs'] is not None for frame in frames]
+    to_align = [i for i in range(len(frames)) if not has_wcs[i]]
 
-            # First image should not be re-projected, we will keep it as-is
-            images.append(image)
+    if any(has_wcs):
+        candidates = [has_wcs.index(True)]
+    else:
+        candidates = []
 
-        elif wcs0 is not None and usable_wcs:
+    transforms = {}
+
+    if to_align:
+        sources = {i: find_sources(frames[i]['image']) for i in set(to_align + candidates)}
+
+        if not candidates:
+            log(f"Detected sources per frame: {[len(sources[i]) for i in to_align]}")
+            candidates = sorted(to_align, key=lambda i: -len(sources[i]))[:max_ref_candidates]
+
+        best = None
+        for iref in candidates:
+            result = {}
+            for i in to_align:
+                if i != iref:
+                    try:
+                        result[i] = astroalign.find_transform(sources[i], sources[iref])[0]
+                    except Exception as e:
+                        result[i] = e
+
+            naligned = sum(not isinstance(_, Exception) for _ in result.values())
+            if best is None or naligned > best[0]:
+                best = (naligned, iref, result)
+
+            if naligned == len(result):
+                break
+
+        _, iref, transforms = best
+    else:
+        iref = candidates[0]
+
+    ref = frames[iref]
+    header0 = ref['header']
+    wcs0 = ref['wcs']
+
+    if wcs0 is not None:
+        log(f"Using ({iref+1}/{len(filenames)}) {ref['filename']} as a reference pixel grid")
+    else:
+        log(f"Using ({iref+1}/{len(filenames)}) {ref['filename']} as a reference pixel grid "
+            "(no usable WCS, will align the rest with astroalign)")
+
+    # Second pass: bring all frames onto the reference pixel grid
+    for i,frame in enumerate(frames):
+        filename = frame['filename']
+        image = frame['image']
+
+        if i == iref:
+            # Reference image should not be re-projected, we will keep it as-is
+            image1 = image
+
+        elif wcs0 is not None and frame['wcs'] is not None:
             log(f"Re-projecting ({i+1}/{len(filenames)}) {filename} onto the grid")
 
-            # All other images should be re-projected to first one pixel grid
-            image1,fp = reproject.reproject_adaptive((image, wcs), wcs0, images[0].shape, conserve_flux=True, parallel=True)
+            image1,fp = reproject.reproject_adaptive((image, frame['wcs']), wcs0, ref['image'].shape, conserve_flux=True, parallel=True)
             image1[fp<0.5] = np.nan # Mask parts of the image not completely covered
-
-            images.append(image1)
 
         else:
             # Fallback for missing WCS: register onto the reference image pixel
             # grid using source-matching (astroalign) instead of reprojection
             log(f"Aligning ({i+1}/{len(filenames)}) {filename} onto the grid with astroalign")
 
-            try:
-                image1,fp = astroalign.register(image.astype(np.double), images[0].astype(np.double))
-            except Exception as e:
-                raise RuntimeError(f'Cannot align {filename} with astroalign: {e}')
+            if isinstance(transforms[i], Exception):
+                # Do not fail the whole stack because of a single bad frame
+                log(f"Warning: cannot align {filename} with astroalign, skipping it: {transforms[i]}")
+                continue
+
+            image1,fp = astroalign.apply_transform(transforms[i], image.astype(np.double), ref['image'].astype(np.double))
 
             image1[fp] = np.nan # Mask parts of the image not covered by the source
 
-            images.append(image1)
+        images.append(image1)
+
+        if frame['time_range'] is not None:
+            times.extend(frame['time_range'])
+
+    if len(images) < 2:
+        raise RuntimeError(f"Only {len(images)} of {len(filenames)} images could be aligned, "
+                           "at least 2 are needed for stacking")
+
+    if len(images) < len(filenames):
+        log(f"Skipped {len(filenames) - len(images)} of {len(filenames)} images that could not be aligned")
 
     stack_method = config.get('stack_method', 'sum')
 

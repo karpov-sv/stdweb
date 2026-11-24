@@ -144,6 +144,63 @@ def test_stack_with_broken_wcs_falls_back_to_astroalign(tmp_path, settings):
     assert ghost_peak < 0.5 * single_peak
 
 
+def test_stack_without_wcs_picks_best_reference_and_skips_bad_frames(tmp_path, settings):
+    """A starless first frame must neither become the astroalign reference
+    nor break the stack - it should just be skipped."""
+    pytest.importorskip('astroalign')
+
+    settings.DATA_PATH = str(tmp_path)
+
+    shift = (7.0, -5.0)
+    img1, xs, ys, fluxes = _make_starfield(seed=1)
+    img2, *_ = _make_starfield(seed=1, shift=shift)
+    bad = np.random.default_rng(2).normal(0, 10, img1.shape)  # no stars at all
+
+    files = []
+    for name, img in [('a.fits', bad), ('b.fits', img1), ('c.fits', img2)]:
+        files.append(str(tmp_path / name))
+        _write_nowcs_fits(files[-1], img)
+
+    messages = []
+    out = str(tmp_path / 'stack.fits')
+    stack_images(files, out,
+                 {'stack_method': 'sum', 'stack_subtract_bg': False},
+                 verbose=lambda *args, **kwargs: messages.append(' '.join(map(str, args))))
+
+    log = '\n'.join(messages)
+    assert 'Using (2/3)' in log            # best frame chosen as reference
+    assert 'skipping it' in log            # bad frame skipped, not fatal
+
+    coadd = fits.getdata(out)
+    idx = int(np.argmax(fluxes))
+    px, py = xs[idx], ys[idx]
+    single_peak = _peak_at(img1, px, py)
+
+    # Two good frames coadded coherently on the reference (b.fits) grid
+    assert _peak_at(coadd, px, py) > 1.5 * single_peak
+    assert _peak_at(coadd, px + shift[0], py + shift[1]) < 0.5 * single_peak
+
+
+def test_stack_without_wcs_fails_when_too_few_frames_align(tmp_path, settings):
+    """Stacking must fail if fewer than 2 frames are left after alignment."""
+    pytest.importorskip('astroalign')
+
+    settings.DATA_PATH = str(tmp_path)
+
+    img, *_ = _make_starfield(seed=1)
+    bad = np.random.default_rng(2).normal(0, 10, img.shape)
+
+    f0 = str(tmp_path / 'a.fits')
+    f1 = str(tmp_path / 'b.fits')
+    _write_nowcs_fits(f0, img)
+    _write_nowcs_fits(f1, bad)
+
+    with pytest.raises(RuntimeError, match='could be aligned'):
+        stack_images([f0, f1], str(tmp_path / 'stack.fits'),
+                     {'stack_method': 'sum', 'stack_subtract_bg': False},
+                     verbose=False)
+
+
 @pytest.mark.skipif(not os.path.isdir(FIXTURE_DIR),
                     reason="task 229 no-WCS fixtures not present")
 def test_stack_task229_nowcs_fixtures(tmp_path):
