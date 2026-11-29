@@ -757,6 +757,9 @@ def task_preprocess(request, id=None):
 
     # Helper for actions after actual processing
     def _post_action():
+        # Parameters guessed from the previous image should be guessed anew
+        processing.forget_guessed_params(task.config)
+
         # Update the timestamp so that the image preview is instantly updated
         task.complete()
         task.save()

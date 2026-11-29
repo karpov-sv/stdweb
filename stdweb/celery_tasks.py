@@ -351,6 +351,8 @@ def task_stacking(self, id, finalize=True):
         # Start processing
         try:
             processing.stack_images(config['stack_filenames'], os.path.join(basepath, 'image.fits'), config, verbose=log)
+            # Parameters guessed from the previous stack should be guessed anew
+            processing.forget_guessed_params(config)
             task.state = 'stacking_done'
         except:
             import traceback

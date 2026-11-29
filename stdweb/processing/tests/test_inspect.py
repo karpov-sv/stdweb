@@ -233,3 +233,60 @@ def test_mask_cosmics_passes_kwargs(monkeypatch):
 
     mask_cosmics(image, mask)
     assert calls[-1]['cleantype'] == 'meanmask'
+
+
+def test_forget_guessed_params():
+    """Only guessed values the user did not change are dropped"""
+    from stdweb.processing.utils import remember_guess, forget_guessed_params
+
+    config = {'bg_size': 256, 'gain': 2.0, 'filter': 'g', 'sn': 5}
+    for key in ['bg_size', 'gain', 'filter']:
+        remember_guess(config, key)
+
+    config['gain'] = 3.0  # changed by the user after the guess
+
+    forget_guessed_params(config)
+
+    assert config == {'gain': 3.0, 'sn': 5}
+
+    # Nothing to forget any more, user value stays
+    forget_guessed_params(config)
+    assert config == {'gain': 3.0, 'sn': 5}
+
+
+def test_inspect_reguesses_after_image_change(tmp_path):
+    """Values guessed for the previous image are guessed anew after it is modified,
+    while user-set ones are kept"""
+    from astropy.io import fits
+    from stdweb.processing.inspect import inspect_image
+    from stdweb.processing.utils import forget_guessed_params
+
+    rng = np.random.default_rng(1)
+    filename = str(tmp_path / 'image.fits')
+
+    header = fits.Header()
+    header['FILTER'] = 'G_Sloan'
+    fits.writeto(filename, (100 + 10*rng.normal(size=(256, 256))).astype(np.float32), header)
+
+    config = {'mask_cosmics': False, 'target': '', 'cat_limit': 18.0}
+    inspect_image(filename, config, verbose=False)
+
+    assert config['filter'] == 'g'
+    assert config['guessed']['filter'] == 'g'
+    assert config['guessed']['bg_size'] == config['bg_size']
+    assert 'cat_limit' not in config['guessed']
+
+    # User changes the filter, then the image is modified with brighter sky
+    config['filter'] = 'r'
+    fits.writeto(filename, (1000 + 10*rng.normal(size=(256, 256))).astype(np.float32), header, overwrite=True)
+    forget_guessed_params(config)
+
+    assert config['filter'] == 'r'
+    assert config['cat_limit'] == 18.0
+    assert 'saturation' not in config and 'bg_size' not in config
+
+    inspect_image(filename, config, verbose=False)
+
+    assert config['filter'] == 'r'
+    assert 'filter' not in config['guessed']
+    assert config['saturation'] > 1000  # re-estimated from the new image

@@ -32,6 +32,7 @@ from stdweb.processing import (
     fix_image,
     crop_image,
     preprocess_image,
+    forget_guessed_params,
 )
 from stdweb.views_celery import revoke_task_chain, find_task_by_chain_id
 from stdweb import views_skyportal
@@ -449,6 +450,11 @@ def task_crop(request, pk):
         y2=serializer.validated_data.get('y2'),
         verbose=False,
     )
+
+    # Parameters guessed from the previous image should be guessed anew
+    forget_guessed_params(task.config)
+    task.save()
+
     return Response({'id': task.id, 'status': 'cropped'})
 
 
@@ -480,6 +486,11 @@ def task_destripe(request, pk):
         destripe_vertical=(direction in ['vertical', 'both']),
         verbose=False,
     )
+
+    # Parameters guessed from the previous image should be guessed anew
+    forget_guessed_params(task.config)
+    task.save()
+
     return Response({'id': task.id, 'status': 'destriped'})
 
 

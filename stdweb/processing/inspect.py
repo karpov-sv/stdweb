@@ -405,7 +405,8 @@ def inspect_image(filename, config, verbose=True, show=False):
     # Guess some parameters from keywords
 
     # Filter
-    if not config.get('filter'):
+    guessed_filter = not config.get('filter')
+    if guessed_filter:
         config['filter'] = 'unknown'
         for kw in ['FILTER', 'FILTERS', 'CAMFILT']:
             if kw in header:
@@ -424,6 +425,9 @@ def inspect_image(filename, config, verbose=True, show=False):
     if config['filter'] not in supported_filters.keys():
         log(f"Unknown filter {config['filter']}, falling back to r")
         config['filter'] = 'r'
+
+    if guessed_filter:
+        remember_guess(config, 'filter')
 
     # Saturation
     if not config.get('saturation'):
@@ -451,6 +455,7 @@ def inspect_image(filename, config, verbose=True, show=False):
             log("Estimating saturation level from the image max value")
 
         config['saturation'] = satlevel
+        remember_guess(config, 'saturation')
     log(f"Saturation level is {config['saturation']:.1f}")
 
     # Mask
@@ -470,6 +475,7 @@ def inspect_image(filename, config, verbose=True, show=False):
             bg_size = int(min(256, min(image.shape)//4))
         log(f"Background mesh size set to {bg_size} x {bg_size} pixels")
         config['bg_size'] = bg_size
+        remember_guess(config, 'bg_size')
 
     # Sky noise skewness, for the gain of amplified (EMCCD) images and the local
     # background estimator. Measured before cosmics masking, that depends on the gain
@@ -496,6 +502,8 @@ def inspect_image(filename, config, verbose=True, show=False):
         if em_gain is not None:
             log(f"Warning: sky noise is amplified much more than gain {config['gain']:.3g} implies - probably EM gain")
             config['gain'] = em_gain
+
+        remember_guess(config, 'gain')
 
     log(f"Gain is {config['gain']:.3g}")
 
@@ -524,12 +532,14 @@ def inspect_image(filename, config, verbose=True, show=False):
     if not config.get('bg_estimator'):
         config['bg_estimator'],_ = guess_bg_estimator(image, mask, verbose=verbose,
                                                       skewness=skewness)
+        remember_guess(config, 'bg_estimator')
 
         # Mode-like SExtractor background is biased low for such noise, inflating the
         # sizes of fainter stars, that the pre-filtering then rejects as outliers
         if config['bg_estimator'] == 'mean' and 'prefilter_detections' not in config:
             log("Disabling pre-filtering of detections, as their shapes are biased by skewed sky noise")
             config['prefilter_detections'] = False
+            remember_guess(config, 'prefilter_detections')
 
     # WCS
     wcs = get_wcs(filename, header=header, verbose=verbose)
@@ -654,6 +664,7 @@ def inspect_image(filename, config, verbose=True, show=False):
             if (dec0 is not None and dec0 < -30) or config.get('target_dec', 0) < -30:
                 config['cat_name'] = 'skymapper'
 
+        remember_guess(config, 'cat_name')
         log(f"Suggested catalogue is {supported_catalogs[config['cat_name']]['name']}")
 
     if not config.get('cat_limit'):
@@ -674,6 +685,7 @@ def inspect_image(filename, config, verbose=True, show=False):
         else:
             config['template'] = 'ps1' # Fallback
 
+        remember_guess(config, 'template')
         log(f"Suggested template is {supported_templates[config['template']]['name']}")
 
     # Time
@@ -697,6 +709,7 @@ def inspect_image(filename, config, verbose=True, show=False):
 
         if time is not None:
             config['time'] = time.iso
+            remember_guess(config, 'time')
 
     if config.get('time'):
         log(f"Time is {config.get('time')}")

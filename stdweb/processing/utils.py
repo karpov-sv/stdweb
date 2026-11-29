@@ -55,6 +55,30 @@ def cleanup_paths(paths, basepath=None):
                 os.unlink(fullpath)
 
 
+def remember_guess(config, key):
+    """Remember that the current value of config[key] was guessed automatically.
+
+    The guess is stored in config['guessed'], so that the value may later be
+    distinguished from the one set by the user (in any way - forms, raw config,
+    API) just by comparing it with the stored guess.
+    """
+    value = config.get(key)
+    if isinstance(value, np.generic):
+        # Nested values are not converted by fix_config(), so keep it JSON serializable
+        value = value.item()
+
+    config.setdefault('guessed', {})[key] = value
+
+
+def forget_guessed_params(config):
+    """Drop automatically guessed config values that the user did not change,
+    so that they are guessed anew from the modified image on next inspection.
+    """
+    for key,value in config.pop('guessed', {}).items():
+        if key in config and config[key] == value:
+            config.pop(key)
+
+
 def print_to_file(*args, clear=False, logname='out.log', time0=None, **kwargs):
     if clear and os.path.exists(logname):
         print('Clearing', logname)

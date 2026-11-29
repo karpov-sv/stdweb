@@ -19,6 +19,8 @@ This document describes all configuration parameters available in the task `conf
 
 Parameters used during the initial image inspection stage (`inspect_image()`).
 
+Values guessed automatically at inspection (`filter`, `saturation`, `gain`, `bg_size`, `bg_estimator`, `prefilter_detections`, `cat_name`, `template`, `time`) are also recorded in the `guessed` dictionary. When the image is modified (destriping, fringe removal, cropping, background removal, reset to original, re-stacking), the values still equal to their recorded guesses are dropped from the config, so that they are guessed anew from the modified image on next inspection, while the ones changed by the user are kept.
+
 ### Basic Parameters
 
 | Parameter | Type | Default | Description |
