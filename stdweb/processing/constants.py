@@ -61,6 +61,10 @@ supported_catalogs = {
              'limit':'rmag'},
     'atlas': {'name':'ATLAS-REFCAT2', 'filters':['B', 'V', 'R', 'I', 'g', 'r', 'i', 'z'],
               'limit':'rmag'},
+    # Point sources with good photometry only. Magnitudes are converted to Pan-STARRS system.
+    # Its server is often slow, so we have to wait for the response longer than usual
+    'ls': {'name':'Legacy Survey DR11', 'filters':['B', 'V', 'R', 'I', 'g', 'r', 'i', 'z'],
+           'limit':'rLS', 'timeout':120},
     'gaiaedr3': {'name':'Gaia eDR3', 'filters':['G', 'BP', 'RP'],
               'limit':'Gmag'},
     '2mass': {'name':'2MASS PSC', 'filters':['J', 'H', 'Ks'],
@@ -70,7 +74,8 @@ supported_catalogs = {
 }
 
 supported_catalogs_transients = {
-    **supported_catalogs,
+    # Legacy Survey is a calibration subset only, and is not available for cross-matching
+    **{_: supported_catalogs[_] for _ in supported_catalogs if _ != 'ls'},
     'II/371/des_dr2': {'name':'DES DR2', 'filters':['g', 'r', 'i', 'z'],
             'limit': 'rmag'},
 }

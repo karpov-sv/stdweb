@@ -42,7 +42,7 @@ Values guessed automatically at inspection (`filter`, `saturation`, `gain`, `bg_
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `cat_name` | str | Auto | Reference catalog name. Auto-suggested based on sky position and filter. Options: `ps1`, `gaiaedr3`, `gaiadr3syn`, `skymapper`, `sdss`, `atlas`, `2mass`, `vhs`. |
+| `cat_name` | str | Auto | Reference catalog name. Auto-suggested based on sky position and filter. Options: `ps1`, `gaiaedr3`, `gaiadr3syn`, `skymapper`, `sdss`, `atlas`, `ls`, `2mass`, `vhs`. |
 | `cat_limit` | float | 20.0 | Magnitude limit for reference catalog query. |
 
 ### Template Selection
@@ -342,6 +342,7 @@ band that best matches the instrumental passband (smallest color term).
 | `skymapper` | Southern sky | BVRI, grizy | SkyMapper DR4 |
 | `sdss` | Footprint-limited | ugriz | SDSS DR16 |
 | `atlas` | All-sky | BVRI, griz | ATLAS-REFCAT2 |
+| `ls` | Footprint-limited | BVRI, griz | Legacy Survey DR11 point sources, converted to Pan-STARRS system. Queried from Astro Data Lab, not Vizier |
 | `2mass` | All-sky | J, H, Ks | 2MASS Point Source Catalogue |
 | `vhs` | Southern sky | J, H, Ks | VISTA Hemisphere Survey DR5, augmented to 2MASS system |
 

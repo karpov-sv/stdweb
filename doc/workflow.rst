@@ -272,7 +272,7 @@ Photometric Calibration
 Reference Catalogs
 ~~~~~~~~~~~~~~~~~~
 
-STDWeb supports multiple reference catalogs from CDS Vizier:
+STDWeb supports multiple reference catalogs from CDS Vizier, and Legacy Survey from Astro Data Lab:
 
 .. list-table::
    :header-rows: 1
@@ -292,6 +292,8 @@ STDWeb supports multiple reference catalogs from CDS Vizier:
      - All-sky, G/BP/RP bands only
    * - ATLAS-REFCAT2
      - All-sky compilation
+   * - Legacy Survey DR11
+     - Footprint-limited, faint stars (point sources with good photometry only)
 
 Catalogs are queried on-the-fly with optional magnitude limits to reduce download size.
 

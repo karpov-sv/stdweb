@@ -34,6 +34,7 @@ Reference Catalogs
 - SkyMapper DR4
 - SDSS DR16
 - ATLAS-REFCAT2
+- Legacy Survey DR11
 - DES DR2 (transient cross-matching)
 
 Template Sources

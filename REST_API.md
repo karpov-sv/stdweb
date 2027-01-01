@@ -710,7 +710,7 @@ GET /api/reference/
 ```json
 {
   "filters": ["U", "B", "V", "R", "I", "u", "g", "r", "i", "z", "y", "G", "BP", "RP"],
-  "catalogs": ["gaiadr3syn", "ps1", "skymapper", "sdss", "atlas", "gaiaedr3"],
+  "catalogs": ["gaiadr3syn", "ps1", "skymapper", "sdss", "atlas", "ls", "gaiaedr3", "2mass", "vhs"],
   "templates": ["custom", "ps1", "ls", "skymapper", "des", "decaps", "ztf"]
 }
 ```

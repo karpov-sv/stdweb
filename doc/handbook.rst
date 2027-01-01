@@ -101,6 +101,8 @@ Decision Tree
      - All-sky, very accurate, but only to ~18 mag
    * - ATLAS-REFCAT2
      - All-sky merged catalog, less uniform than individual sources
+   * - Legacy Survey DR11
+     - Deep, but footprint-limited and lacks stars brighter than ~16 mag; covers part of the sky south of Dec = -30°
 
 Non-Standard Filters
 ~~~~~~~~~~~~~~~~~~~~

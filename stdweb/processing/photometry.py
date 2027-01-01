@@ -1448,7 +1448,9 @@ def photometry_image(filename, config, verbose=True, show=False):
 
     # Round the coordinates a bit to optimize consecutive calls to Vizier after WCS refinement
     ra00,dec00,sr00 = round_coords_to_grid(ra0, dec0, sr0)
-    cat = catalogs.get_cat_vizier(ra00, dec00, sr00, config['cat_name'], filters=filters, verbose=verbose)
+    timeout = (10, supported_catalogs[config['cat_name']].get('timeout', 60)) # Connect and read, seconds
+    cat = catalogs.get_cat_vizier(ra00, dec00, sr00, config['cat_name'], filters=filters,
+                                  timeout=timeout, verbose=verbose)
 
     if not cat or not len(cat):
         raise RuntimeError('Cannot get catalogue stars')
