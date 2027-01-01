@@ -41,7 +41,7 @@ Template Sources
 ~~~~~~~~~~~~~~~~~
 
 - Pan-STARRS DR2
-- Legacy Survey DR10
+- Legacy Survey DR11
 - SkyMapper DR4
 - DES DR2
 - DECaPS DR2

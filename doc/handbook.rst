@@ -256,7 +256,7 @@ Template Source Selection
 **Best quality:**
 
 - Pan-STARRS DR2 (northern sky)
-- Legacy Survey DR10 (wide coverage)
+- Legacy Survey DR11 (wide coverage)
 
 **HiPS sources (SkyMapper, DES, DECaPS, ZTF):**
 
