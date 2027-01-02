@@ -10,6 +10,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import redirect_to_login
 from django.views.decorators.cache import cache_page
 from django.views.decorators.http import require_POST
+from django.utils.cache import patch_cache_control
 from django.conf import settings
 from django.shortcuts import get_object_or_404
 from django.core.cache import cache
@@ -17,6 +18,7 @@ from django.core.cache import cache
 import os, glob, shutil
 import json
 from collections import Counter
+from functools import wraps
 import numpy as np
 
 from astropy.table import Table
@@ -33,6 +35,29 @@ from . import celery
 from . import processing
 from . import utils
 from .action_logging import log_action
+
+
+def task_view_required(view):
+    """Only let the users who may view the task in, and ask anonymous ones to log in.
+
+    It should go before `cache_page`, as cached responses are shared between the users.
+    """
+    @wraps(view)
+    def wrapper(request, id=None, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+
+        task = get_object_or_404(models.Task, id=id)
+        if not task.can_view(request.user):
+            return HttpResponseForbidden("You don't have permission to view this task")
+
+        response = view(request, id=id, **kwargs)
+        # Should not be stored by any proxy in between
+        patch_cache_control(response, private=True)
+
+        return response
+
+    return wrapper
 
 
 class JSONKeyType(Func):
@@ -237,8 +262,14 @@ def tasks(request, id=None):
     context = {}
 
     if id:
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+
         task = get_object_or_404(models.Task, id=id)
         path = task.path()
+
+        if not task.can_view(request.user):
+            return HttpResponseForbidden("You don't have permission to view this task")
 
         # Permissions
         context['user_may_submit'] = task.can_edit(request.user)
@@ -279,8 +310,7 @@ def tasks(request, id=None):
             # Nothing may be changed without proper permissions, including the config.
             # Duplicating is harmless for the task itself
             action = request.POST.get('action')
-            if not context['user_may_submit'] and not (
-                    action == 'duplicate_task' and request.user.is_authenticated):
+            if not context['user_may_submit'] and action != 'duplicate_task':
                 messages.error(request, f"Cannot perform action {action} on task {id} belonging to {task.user.username}")
                 return HttpResponseRedirect(request.path_info)
 
@@ -667,12 +697,14 @@ def tasks_actions(request):
     return HttpResponseRedirect(reverse('tasks'))
 
 
+@task_view_required
 def task_download(request, id=None, path='', **kwargs):
     task = get_object_or_404(models.Task, id=id)
 
     return views.download(request, path, base=task.path(), **kwargs)
 
 
+@task_view_required
 @cache_page(15 * 60)
 def task_preview(request, id=None, path='', **kwargs):
     task = get_object_or_404(models.Task, id=id)
@@ -680,6 +712,7 @@ def task_preview(request, id=None, path='', **kwargs):
     return views.preview(request, path, base=task.path(), **kwargs)
 
 
+@task_view_required
 @cache_page(15 * 60)
 def task_cutout(request, id=None, path='', **kwargs):
     task = get_object_or_404(models.Task, id=id)
@@ -687,14 +720,10 @@ def task_cutout(request, id=None, path='', **kwargs):
     return views.cutout(request, path, base=task.path(), **kwargs)
 
 
-@login_required
+@task_view_required
 def task_files(request, id, path=''):
     """Browse files within a task folder using the generic file browser."""
     task = get_object_or_404(models.Task, id=id)
-
-    # Permission check: owner, staff or user with view/edit-all permission
-    if not task.can_view(request.user):
-        return HttpResponseForbidden("You don't have permission to view this task")
 
     # Call generic list_files with task base path
     response = views.list_files(request, path=path, base=task.path())
@@ -776,6 +805,7 @@ def handle_task_mask_creation(
     return True
 
 
+@task_view_required
 def task_mask(request, id=None, mode='image'):
     """
     Interactive mask creation for images or templates.
@@ -848,6 +878,7 @@ def task_mask(request, id=None, mode='image'):
     return TemplateResponse(request, 'task_mask.html', context=context)
 
 
+@task_view_required
 def task_preprocess(request, id=None):
     """
     Interactive preprocessing for images (destripe, crop, background removal with backup/restore).
@@ -1001,6 +1032,7 @@ def task_preprocess(request, id=None):
     return TemplateResponse(request, 'task_preprocess.html', context=context)
 
 
+@task_view_required
 def task_candidates(request, id, filename='candidates.vot'):
     context = {}
 
@@ -1076,11 +1108,14 @@ def task_step_states(task):
 def task_state(request, id):
     task = get_object_or_404(models.Task, id=id)
 
+    if not task.can_view(request.user):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+
     result = {'state': task.state, 'id': task.id, 'celery_id': task.celery_id}
 
     # While running, also return the freshly-rendered log of the active step so
     # the page can update it in place without a full reload.
-    if task.celery_id and task.can_view(request.user):
+    if task.celery_id:
         result['step_states'] = task_step_states(task)
 
         log_file = STATE_LOG_FILES.get(task.state)

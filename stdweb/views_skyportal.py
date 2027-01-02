@@ -290,6 +290,8 @@ def skyportal(request):
                     task = models.Task.objects.get(id=id)
                     if not task:
                         raise RuntimeError('No such task')
+                    if not task.can_view(request.user):
+                        raise RuntimeError("You don't have permission to view this task")
 
                     ctask['name'] = task.original_name
                     ctask['title'] = task.title

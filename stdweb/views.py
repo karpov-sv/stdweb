@@ -1,4 +1,4 @@
-from django.http import HttpResponse, FileResponse, HttpResponseRedirect
+from django.http import HttpResponse, FileResponse, HttpResponseRedirect, Http404
 from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.conf import settings
@@ -230,7 +230,7 @@ def download(request, path, attachment=True, base=settings.DATA_PATH):
     if os.path.isfile(fullpath):
         return FileResponse(open(os.path.abspath(fullpath), 'rb'), as_attachment=attachment)
     else:
-        return "No such file"
+        raise Http404("No such file")
 
 
 def preview(request, path, width=None, minwidth=256, maxwidth=1024, base=settings.DATA_PATH):

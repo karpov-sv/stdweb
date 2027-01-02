@@ -233,6 +233,7 @@ pytest stdweb/api/tests/ --cov=stdweb/api
 | `test_skyportal.py` | SkyPortal photometry upload (SkyPortal mocked) |
 | `test_serializers.py` | API serializers |
 | `test_permissions.py` | Permission helper functions |
+| `test_task_access.py` | Who may view the task page, files and previews |
 | `test_group_sharing.py` | Sharing tasks with groups in the web UI |
 | `test_admin_groups.py` | Bulk group membership management in the admin |
 | `test_task_list.py` | Task list page: filters, sorting, bulk actions; permissions for changing the tasks |
