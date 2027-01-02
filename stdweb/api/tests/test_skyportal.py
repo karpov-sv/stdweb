@@ -8,6 +8,7 @@ import pytest
 import requests
 from astropy.table import Table
 from django.contrib.auth.models import Permission
+from django.urls import reverse
 from rest_framework import status
 
 from stdweb.models import ActionLog
@@ -128,3 +129,44 @@ class TestSkyPortalUpload:
         response = post(skyportal_client, phot_task)
         assert response.status_code == status.HTTP_502_BAD_GATEWAY
         assert response.data['error'] == 'Invalid obj_id'
+
+
+@pytest.mark.django_db
+class TestSkyPortalPage:
+    """Web page for uploading the photometry."""
+
+    @pytest.fixture
+    def mock_page(self, mocker, mock_skyportal):
+        from stdweb import views_skyportal
+        mocker.patch.object(views_skyportal, 'skyportal_get_instruments',
+                            return_value=[{'id': 7, 'name': 'Generic', 'type': 'imager'}])
+        mocker.patch.object(views_skyportal, 'skyportal_resolve_task', return_value=(10.0, 20.0, 'source'))
+        return mock_skyportal[1]
+
+    def upload(self, client, task):
+        return client.post(reverse('skyportal'), {
+            'action': 'upload', 'ids': str(task.id), 'instrument': 7, 'types': 'best'})
+
+    def test_permission_required(self, client, user, phot_task, mock_page):
+        assert '/login/' in client.get(reverse('skyportal')).url
+
+        client.force_login(user)
+        assert client.get(reverse('skyportal')).status_code == 403
+        assert self.upload(client, phot_task).status_code == 403
+        mock_page.assert_not_called()
+
+    def test_upload(self, client, user, other_user, phot_task, mock_page):
+        permission = Permission.objects.get(codename='skyportal_upload')
+        user.user_permissions.add(permission)
+        other_user.user_permissions.add(permission)
+
+        # Only the tasks the user may view
+        client.force_login(other_user)
+        resp = self.upload(client, phot_task)
+        assert resp.status_code == 200
+        assert 'permission' in resp.context['tasks'][0]['error']
+        mock_page.assert_not_called()
+
+        client.force_login(user)
+        assert self.upload(client, phot_task).context['tasks'][0]['status'] == 'success'
+        mock_page.assert_called_once()
