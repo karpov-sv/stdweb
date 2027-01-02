@@ -146,15 +146,22 @@ class TestTaskList:
         assert resp.json()['tasks'] == [[tasks[_].id, _ + '.fits'] for _ in 'ca']
         assert len(client.get(reverse('tasks_matching')).json()['tasks']) == 4
 
-    def test_steps_and_plots(self, client, user, tasks):
-        for name in ['inspect.log', 'photometry.log', 'photometry.png']:
+    def test_steps_and_cutouts(self, client, user, tasks):
+        os.makedirs(os.path.join(tasks['a'].path(), 'targets'))
+        for name in ['inspect.log', 'photometry.log', 'target.cutout', 'targets/target_0000.cutout']:
             open(os.path.join(tasks['a'].path(), name), 'w').close()
         client.force_login(user)
         html = client.get(reverse('tasks'), {'query': 'a.fits'}, **AJAX).content.decode()
         assert 'title="Done">inspection<' in html and 'title="Done">photometry<' in html
         assert 'photometry_done' not in html
-        assert f'/tasks/{tasks["a"].id}/view/photometry.png?timestamp=' in html
-        assert 'sub_photometry.png' not in html
+        # Just one direct cutout, and no subtracted one
+        assert f'/tasks/{tasks["a"].id}/cutout/targets/target_0000.cutout?timestamp=' in html
+        assert html.count('data-preview=') == 1
+
+        open(os.path.join(tasks['a'].path(), 'sub_target.cutout'), 'w').close()
+        os.unlink(os.path.join(tasks['a'].path(), 'targets/target_0000.cutout'))
+        html = client.get(reverse('tasks'), {'query': 'a.fits'}, **AJAX).content.decode()
+        assert '/cutout/target.cutout?' in html and '/cutout/sub_target.cutout?' in html
 
 
 @pytest.mark.django_db

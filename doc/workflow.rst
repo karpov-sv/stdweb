@@ -519,7 +519,8 @@ your groups, or *Tasks from all users*, if you have the permission, to see every
 The list is filtered as you type, and may be further restricted by task state, image
 filter, and completed processing steps, and sorted by any of the keys above it. The
 filters are kept in the page address, so it may be bookmarked. Running tasks are updated
-automatically. Pointing at the icon next to the task name shows its calibration plot.
+automatically. Pointing at the icons next to the task name
+shows the cutouts of its (first) target in direct and difference images, if available.
 
 Selected tasks stay selected when you change the page or the filters, so archiving,
 cleanup and deletion first show the list of all tasks they will be applied to.

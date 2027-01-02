@@ -265,9 +265,9 @@ $(function(){
     bootstrap.Modal.getOrCreateInstance('#confirm-modal').show();
   });
 
-  // --- Plot previews ---
+  // --- Target cutout previews ---
 
-  const preview = $('#plot-preview');
+  const preview = $('#cutout-preview');
   let preview_timer = null;
 
   function hidePreview(){
@@ -275,7 +275,7 @@ $(function(){
     preview.hide();
   }
 
-  list.on('mouseenter', '.task-plot', function(){
+  list.on('mouseenter', '.task-cutout', function(){
     const link = this;
 
     hidePreview();
@@ -300,7 +300,7 @@ $(function(){
       image.src = link.dataset.preview;
     }, PREVIEW_TIMEOUT);
   });
-  list.on('mouseleave', '.task-plot', hidePreview);
+  list.on('mouseleave', '.task-cutout', hidePreview);
   $(window).on('scroll', hidePreview);
 
   // --- Startup ---

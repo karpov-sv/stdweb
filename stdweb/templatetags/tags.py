@@ -140,12 +140,13 @@ TASK_STEPS = {
     'subtraction': 'subtraction',
 }
 
-# Plots that may be previewed in the task list, along with the task page section they belong to
-TASK_PLOTS = [
-    {'file': 'photometry.png', 'label': 'Photometric calibration',
-     'icon': 'fa-line-chart', 'section': 'section-photometry'},
-    {'file': 'sub_photometry.png', 'label': 'Photometry after template subtraction',
-     'icon': 'fa-area-chart', 'section': 'section-subtraction'},
+# Target cutouts that may be previewed in the task list, along with the task page section
+# they belong to. First existing file is used, as older tasks keep them under another name
+TASK_CUTOUTS = [
+    {'files': ['targets/target_0000.cutout', 'target.cutout'],
+     'label': 'Target in direct image', 'icon': 'fa-crosshairs', 'section': 'section-target'},
+    {'files': ['sub_target.cutout'],
+     'label': 'Target in difference image', 'icon': 'fa-adjust', 'section': 'section-target-diff'},
 ]
 
 
@@ -168,19 +169,21 @@ def task_state_is_step(task):
 
 
 @register.simple_tag
-def task_plots(task):
-    """Plots the task has, with their modification times."""
-    plots = []
+def task_cutouts(task):
+    """Target cutouts the task has, with their modification times."""
+    result = []
 
-    for plot in TASK_PLOTS:
-        try:
-            timestamp = int(os.path.getmtime(os.path.join(task.path(), plot['file'])))
-        except OSError:
-            continue
+    for cutout in TASK_CUTOUTS:
+        for name in cutout['files']:
+            try:
+                timestamp = int(os.path.getmtime(os.path.join(task.path(), name)))
+            except OSError:
+                continue
 
-        plots.append({**plot, 'timestamp': timestamp})
+            result.append({**cutout, 'file': name, 'timestamp': timestamp})
+            break
 
-    return plots
+    return result
 
 
 @register.simple_tag(takes_context=True)

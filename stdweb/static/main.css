@@ -360,21 +360,20 @@ span.asteriskField {
     }
 }
 
-.task-plot {
+.task-cutout {
     opacity: 0.5;
 }
 
-.task-plot:hover, .task-plot:focus-visible {
+.task-cutout:hover, .task-cutout:focus-visible {
     opacity: 1;
 }
 
-#plot-preview {
+#cutout-preview {
     position: fixed;
     z-index: 1080;
     pointer-events: none;
 }
 
-#plot-preview img {
-    max-width: min(42rem, calc(100vw - 2rem));
-    max-height: 24rem;
+#cutout-preview img {
+    max-width: min(80rem, calc(100vw - 2rem));
 }

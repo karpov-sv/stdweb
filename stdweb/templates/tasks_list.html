@@ -39,10 +39,10 @@
         <div class="ms-2 flex-grow-1 d-md-flex align-items-start">
           <div class="me-auto" style="overflow-wrap: anywhere;">
             <a href="{% url 'tasks' id=task.id %}" class="task-link fw-bold text-decoration-none text-body">{{ task.original_name }}</a>
-            {% task_plots task as plots %}
-            {% for plot in plots %}
-              <a href="{% url 'tasks' id=task.id %}#{{ plot.section }}" class="task-plot text-body-secondary ms-1" aria-label="{{ plot.label }}"
-                 data-preview="{% url 'task_view' id=task.id path=plot.file %}?timestamp={{ plot.timestamp }}"><i class="fa {{ plot.icon }}"></i></a>
+            {% task_cutouts task as cutouts %}
+            {% for cutout in cutouts %}
+              <a href="{% url 'tasks' id=task.id %}#{{ cutout.section }}" class="task-cutout text-body-secondary ms-1" aria-label="{{ cutout.label }}"
+                 data-preview="{% url 'task_cutout' id=task.id path=cutout.file %}?timestamp={{ cutout.timestamp }}&format=png"><i class="fa {{ cutout.icon }}"></i></a>
             {% endfor %}
 
             {% if task.title %}
