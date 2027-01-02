@@ -1,7 +1,7 @@
 from django import template
 from django.template.defaultfilters import stringfilter
 from django.utils.safestring import mark_safe
-from django.utils.html import escape
+from django.utils.html import escape, format_html
 from django.urls import reverse
 from django.conf import settings
 
@@ -129,3 +129,71 @@ class MakeListNode(template.Node):
 def free_disk_space():
     s = os.statvfs(settings.TASKS_PATH)
     return s.f_bavail*s.f_frsize
+
+
+# Processing steps as shown in the task list
+TASK_STEPS = {
+    'stacking': 'stacking',
+    'inspect': 'inspection',
+    'photometry': 'photometry',
+    'transients_simple': 'transients',
+    'subtraction': 'subtraction',
+}
+
+# Plots that may be previewed in the task list, along with the task page section they belong to
+TASK_PLOTS = [
+    {'file': 'photometry.png', 'label': 'Photometric calibration',
+     'icon': 'fa-line-chart', 'section': 'section-photometry'},
+    {'file': 'sub_photometry.png', 'label': 'Photometry after template subtraction',
+     'icon': 'fa-area-chart', 'section': 'section-subtraction'},
+]
+
+
+@register.simple_tag
+def task_steps(task):
+    """Processing steps of the task as {'name', 'state'}, without the ones that never ran."""
+    from ..views_tasks import task_step_states
+
+    states = task_step_states(task)
+
+    return [{'name': name, 'state': states[step]} for step,name in TASK_STEPS.items() if step in states]
+
+
+@register.simple_tag
+def task_state_is_step(task):
+    """Whether the task state is just the state of one of its processing steps."""
+    state = task.state.removesuffix('_done').removesuffix('_failed')
+
+    return state in TASK_STEPS
+
+
+@register.simple_tag
+def task_plots(task):
+    """Plots the task has, with their modification times."""
+    plots = []
+
+    for plot in TASK_PLOTS:
+        try:
+            timestamp = int(os.path.getmtime(os.path.join(task.path(), plot['file'])))
+        except OSError:
+            continue
+
+        plots.append({**plot, 'timestamp': timestamp})
+
+    return plots
+
+
+@register.simple_tag(takes_context=True)
+def sort_link(context, key, label, title=''):
+    """Link sorting the task list by the key, or reversing the order if it is already sorted so."""
+    sort = context['sort']
+    params = context['request'].GET.copy()
+    params.pop('page', None)
+    params['sort'] = '-' + key if sort == key else key
+
+    icon = {key: 'fa-caret-up', '-' + key: 'fa-caret-down'}.get(sort)
+
+    return format_html(
+        '<a class="list-link text-body text-decoration-none text-nowrap" href="?{}" title="{}">{}{}</a>',
+        params.urlencode(), title or f"Sort by {label.lower()}", label,
+        format_html(' <i class="fa {}"></i>', icon) if icon else '')

@@ -235,6 +235,7 @@ pytest stdweb/api/tests/ --cov=stdweb/api
 | `test_permissions.py` | Permission helper functions |
 | `test_group_sharing.py` | Sharing tasks with groups in the web UI |
 | `test_admin_groups.py` | Bulk group membership management in the admin |
+| `test_task_list.py` | Task list page: filters, sorting, bulk actions; permissions for changing the tasks |
 | `test_keyword_filter.py` | Filtering the task list by config keywords |
 | `conftest.py` | Shared fixtures (authenticated client, sample tasks) |
 

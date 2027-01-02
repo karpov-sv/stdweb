@@ -345,3 +345,36 @@ span.asteriskField {
     user-select: none !important;
     cursor: ns-resize !important;
 }
+
+/* Task list: processing steps, to the right of the task if there is enough space */
+.task-steps {
+    margin-top: 0.25rem;
+    gap: 0.2rem;
+}
+
+@media (min-width: 768px) {
+    .task-steps {
+        flex: 0 0 15em;
+        justify-content: flex-end;
+        margin-left: 1rem;
+    }
+}
+
+.task-plot {
+    opacity: 0.5;
+}
+
+.task-plot:hover, .task-plot:focus-visible {
+    opacity: 1;
+}
+
+#plot-preview {
+    position: fixed;
+    z-index: 1080;
+    pointer-events: none;
+}
+
+#plot-preview img {
+    max-width: min(42rem, calc(100vw - 2rem));
+    max-height: 24rem;
+}

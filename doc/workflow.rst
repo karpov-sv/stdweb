@@ -508,6 +508,22 @@ Output
 Matching measurements are presented as an interactive light curve with optional
 image cutouts, and can be downloaded as a VOTable for further analysis.
 
+.. _task-list:
+
+Task List
+---------
+
+The list shows your own tasks. Tick *Tasks shared with me* to add the ones shared with
+your groups, or *Tasks from all users*, if you have the permission, to see everything.
+
+The list is filtered as you type, and may be further restricted by task state, image
+filter, and completed processing steps, and sorted by any of the keys above it. The
+filters are kept in the page address, so it may be bookmarked. Running tasks are updated
+automatically. Pointing at the icon next to the task name shows its calibration plot.
+
+Selected tasks stay selected when you change the page or the filters, so archiving,
+cleanup and deletion first show the list of all tasks they will be applied to.
+
 .. _sky-map:
 
 Sky Map

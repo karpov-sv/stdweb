@@ -149,29 +149,45 @@ class UploadFileForm(forms.Form):
 
 
 class TasksFilterForm(forms.Form):
-    query = forms.CharField(max_length=250, required=False, label="Filter Tasks")
-    show_all = forms.BooleanField(initial=False, required=False, label="Show all")
+    """Filters of the task list. Laid out manually in tasks.html"""
+    query = forms.CharField(max_length=250, required=False, label="Filter Tasks", widget=forms.TextInput(attrs={
+        'type': 'search', 'autocomplete': 'off',
+        'placeholder': 'Search tasks by filenames or titles or usernames, or specify field center (and optionally radius) for positional search. Use key=value, key!=value, key<value, key>=value etc to filter by task config keywords.'}))
+    state = forms.ChoiceField(required=False, choices=[
+        ('', 'Any state'), ('running', 'Running'), ('failed', 'Failed or cancelled')])
+    # Choices are the filters the tasks actually have, set in set_filters()
+    filter = forms.CharField(required=False, widget=forms.Select())
+    step = forms.ChoiceField(required=False, choices=[
+        ('', 'Any processing'), ('inspect', 'Inspected'), ('photometry', 'With photometry'),
+        ('transients_simple', 'With simple transients'), ('subtraction', 'With subtraction')])
+    per_page = forms.ChoiceField(required=False, choices=[
+        ('10', '10'), ('25', '25'), ('50', '50'), ('100', '100')])
+    show_shared = forms.BooleanField(initial=False, required=False, label="Tasks shared with me")
+    show_all = forms.BooleanField(initial=False, required=False, label="Tasks from all users")
 
-    def __init__(self, *args, show_all=True, **kwargs):
+    def __init__(self, *args, show_shared=True, show_all=True, **kwargs):
         super().__init__(*args, **kwargs)
-        self.helper = FormHelper()
-        self.helper.form_method = 'GET'
-        self.helper.form_action = 'tasks'
-        self.helper.form_show_labels = False
-        self.helper.layout = Layout(
-            Row(
-                Column(
-                    InlineField(
-                        PrependedText('query', 'Filter:', placeholder='Search tasks by filenames or titles or usernames, or specify field center (and optionally radius) for positional search. Use key=value, key!=value, key<value, key>=value etc to filter by task config keywords.'),
-                    ),
-                    css_class="col-md"
-                ),
-                Column(
-                    InlineField('show_all'),
-                    css_class="col-md-auto mt-2"
-                ) if show_all else None,
-            )
-        )
+
+        if not show_shared:
+            del self.fields['show_shared']
+        if not show_all:
+            del self.fields['show_all']
+
+        for field in self.fields.values():
+            field.widget.attrs['class'] = (
+                'form-check-input' if isinstance(field.widget, forms.CheckboxInput)
+                else 'form-select' if isinstance(field.widget, forms.Select)
+                else 'form-control')
+
+    def set_filters(self, counts):
+        """Set the choices for image filter from {name: number of tasks} dictionary"""
+        # Requested filter should stay visible even if there are no tasks with it
+        current = self.data.get('filter')
+        if current and current not in counts:
+            counts = {**counts, current: 0}
+
+        self.fields['filter'].widget.choices = [('', 'Any filter')] + [
+            (_, f"{_} ({counts[_]})") for _ in sorted(counts)]
 
 
 class ActionLogFilterForm(forms.Form):

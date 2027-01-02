@@ -1,0 +1,119 @@
+{% load el_pagination_tags %}
+{% load filters %}
+{% load tags %}
+{% load humanize %}
+
+<div id="tasks-count" data-shown="{{ shown }}" class="small text-body-secondary mb-2">
+  {{ shown }} task{{ shown|pluralize }}{% if shown != total %} of {{ total }}{% endif %}{% if center %}{% if center.sr is not None %} inside {{ center.sr|floatformat:"-4" }} deg around{% else %} covering{% endif %} {{ center.ra|floatformat:4 }} {{ center.dec|numformat:'+.4f' }}{% endif %}
+</div>
+
+{% if shown %}
+
+  {% paginate per_page tasks %}
+
+  <div class="list-group mb-4">
+
+    <div class="list-group-item d-flex bg-light">
+      <input class="form-check-input flex-shrink-0" type="checkbox" name="select_all" title="Select all on this page"/>
+      <span class="ms-3 me-auto d-flex flex-wrap column-gap-3 small">
+        <span class="text-body-secondary">Sort by:</span>
+        {% sort_link 'created' 'Created' %}
+        {% sort_link 'modified' 'Modified' %}
+        {% sort_link 'name' 'Name' %}
+        {% sort_link 'ra' 'RA' 'Sort by right ascension of field center' %}
+        {% sort_link 'filter' 'Filter' %}
+        {% sort_link 'time' 'Observed' 'Sort by observation time' %}
+        {% sort_link 'mag_limit' 'Detection limit' %}
+      </span>
+    </div>
+
+    {% for task in tasks %}
+      <div class="list-group-item list-group-item-action d-flex align-items-start" style="cursor: pointer;"
+           data-task="{{ task.id }}" data-name="{{ task.original_name }}" {% if task.celery_id %}data-running{% endif %}>
+        <div class="me-2 task-tick">
+          <input class="form-check-input" type="checkbox" name="tasks" value="{{ task.id }}" aria-label="Select task {{ task.id }}"/>
+        </div>
+        <div class="ms-1 me-2">
+          {{ task.id }}
+        </div>
+        <div class="ms-2 flex-grow-1 d-md-flex align-items-start">
+          <div class="me-auto" style="overflow-wrap: anywhere;">
+            <a href="{% url 'tasks' id=task.id %}" class="task-link fw-bold text-decoration-none text-body">{{ task.original_name }}</a>
+            {% task_plots task as plots %}
+            {% for plot in plots %}
+              <a href="{% url 'tasks' id=task.id %}#{{ plot.section }}" class="task-plot text-body-secondary ms-1" aria-label="{{ plot.label }}"
+                 data-preview="{% url 'task_view' id=task.id path=plot.file %}?timestamp={{ plot.timestamp }}"><i class="fa {{ plot.icon }}"></i></a>
+            {% endfor %}
+
+            {% if task.title %}
+              <div class="fst-italic ps-2 border-start border-4 border-secondary" style="--bs-border-opacity: .3;">
+                {{ task.title|linebreaksimple }}
+              </div>
+            {% endif %}
+
+            {% if task.ra is not None and task.dec is not None and task.radius is not None and task.config.pixscale %}
+              <div>
+                Field center: <span class="fw-bold" title="{{ task.ra|to_sexadecimal_hours }} {{ task.dec|to_sexadecimal_plus }}">
+                {{ task.ra|floatformat:4 }} {{ task.dec|numformat:'+.4f' }}
+                </span>
+                Radius: <span class="fw-bold" title="{{ task.radius|to_sexadecimal }}">{{ task.radius|floatformat:2 }}</span> deg
+                Pixel scale: <span class="fw-bold">{{ task.config.pixscale|multiply:3600|floatformat:2 }}</span> arcsec/pix
+              </div>
+            {% endif %}
+
+            <div class="d-flex flex-wrap column-gap-2">
+              {% if task.config.target_ra is not None and task.config.target_dec is not None %}
+                <span>Target: <span class="fw-bold">{{ task.config.target_ra|to_sexadecimal_hours }} {{ task.config.target_dec|to_sexadecimal_plus }}</span></span>
+              {% endif %}
+
+              {% if task.config.filter %}
+                <span>Filter: <span class="fw-bold">{{ task.config.filter }}</span></span>
+              {% endif %}
+
+              {% if task.config.time %}
+                <span>Observed: <span class="fw-bold">{{ task.config.time|stringformat:"s"|slice:":19" }}</span></span>
+              {% endif %}
+
+              {% if task.config.mag_limit %}
+                <span>Detection limit: <span class="fw-bold">{{ task.config.mag_limit|floatformat:2 }}</span></span>
+              {% endif %}
+            </div>
+
+            <small class="me-2 badge bg-info">{{ task.user|user }}</small>
+            {% for g in task.groups.all %}
+              <small class="me-1 badge bg-primary-subtle text-secondary{% if g.id not in user_group_ids %} border border-danger{% endif %}" {% if g.id not in user_group_ids %}title="Shared with a group you do not belong to"{% endif %}>
+                {{ g.name }}
+              </small>
+            {% endfor %}
+            <small class="me-2">Created: <span class="fst-italic">{{ task.created|timestamp }}</span></small>
+            <small class="me-2">Modified: <span class="fst-italic" title="{{ task.modified|naturaltime }}">{{ task.modified|timestamp }}</span></small>
+          </div>
+
+          {% task_steps task as steps %}
+          {% task_state_is_step task as state_is_step %}
+          <div class="task-steps d-flex flex-wrap">
+            {% if not state_is_step or not steps %}
+              <span class="badge bg-{% if 'failed' in task.state or 'cancelled' in task.state %}danger{% else %}primary{% endif %}">{% if task.celery_id %}<i class="fa fa-spinner fa-spin"></i> {% endif %}{{ task.state }}</span>
+            {% endif %}
+            {% for step in steps %}
+              {% if step.state == 'running' %}
+                <span class="badge bg-primary" title="Running"><i class="fa fa-spinner fa-spin"></i> {{ step.name }}</span>
+              {% elif step.state == 'pending' %}
+                <span class="badge fw-normal bg-secondary-subtle text-secondary-emphasis" title="Waiting to be run"><i class="fa fa-clock-o"></i> {{ step.name }}</span>
+              {% elif step.state == 'failed' %}
+                <span class="badge bg-danger" title="Failed"><i class="fa fa-times"></i> {{ step.name }}</span>
+              {% else %}
+                <span class="badge fw-normal bg-primary-subtle text-primary-emphasis" title="Done">{{ step.name }}</span>
+              {% endif %}
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  {% show_pages %}
+
+{% else %}
+  <p>No tasks found</p>
+{% endif %}

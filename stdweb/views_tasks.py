@@ -2,7 +2,8 @@ from django.http import HttpResponse, FileResponse, HttpResponseRedirect, JsonRe
 from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.db import NotSupportedError
-from django.db.models import Q, F, Func, CharField
+from django.db.models import Q, F, Func, CharField, Case, When
+from django.db.models.functions import Lower
 from django.db.models.fields.json import KeyTransform
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -15,6 +16,7 @@ from django.core.cache import cache
 
 import os, glob, shutil
 import json
+from collections import Counter
 import numpy as np
 
 from astropy.table import Table
@@ -144,29 +146,91 @@ def filter_tasks_by_query(tasks, query):
     return tasks
 
 
+def _get_visible_tasks(request, show_shared=False, show_all=False):
+    """Tasks the list may show to the user, before any filtering.
+
+    These are user's own tasks, optionally along with the ones shared with any of the
+    user's groups, or with everything the user has access to.
+    """
+    if show_all:
+        return models.Task.accessible_to(request.user)
+
+    cond = Q(user=request.user)
+    if show_shared:
+        cond |= Q(groups__user=request.user)
+
+    return models.Task.objects.filter(cond).distinct()
+
+
 def _get_filtered_tasks(request):
     """Extract shared task filtering logic. Returns (queryset, form)."""
-    tasks = models.Task.objects.all()
-    tasks = tasks.order_by('-created')
-
     form = forms.TasksFilterForm(
         request.GET,
+        show_shared=request.user.groups.exists(),
         show_all=request.user.is_staff or request.user.has_perm('stdweb.view_all_tasks'),
     )
 
-    if form.is_valid():
-        show_all = form.cleaned_data.get('show_all')
-        if show_all:
-            tasks = models.Task.accessible_to(request.user, tasks)
-        else:
-            # Own tasks plus those shared with any of the user's groups.
-            tasks = tasks.filter(
-                Q(user=request.user) | Q(groups__user=request.user)
-            ).distinct()
+    # Invalid values are just ignored, and the rest is still used
+    form.is_valid()
+    values = form.cleaned_data
 
-        tasks = filter_tasks_by_query(tasks, form.cleaned_data.get('query'))
+    tasks = _get_visible_tasks(
+        request, show_shared=values.get('show_shared'), show_all=values.get('show_all'))
+    tasks = filter_tasks_by_query(tasks, values.get('query'))
 
-    return tasks, form
+    if values.get('state') == 'running':
+        tasks = tasks.filter(celery_id__isnull=False)
+    elif values.get('state') == 'failed':
+        tasks = tasks.filter(Q(state__contains='failed') | Q(state__contains='cancelled'))
+
+    if values.get('filter'):
+        tasks = tasks.filter(config__filter=values['filter'])
+
+    # Goes last, as it has to look at the files of every remaining task
+    if values.get('step'):
+        tasks = tasks.filter(pk__in=[
+            _.pk for _ in tasks if task_step_states(_).get(values['step']) == 'done'])
+
+    return sort_tasks(tasks, request.GET.get('sort', '')), form
+
+
+# What the task list may be sorted by: either a model field, or a config keyword along
+# with the JSON types its values should have to be comparable
+TASKS_SORT = {
+    'created': 'created',
+    'modified': 'modified',
+    'name': Lower('original_name'),
+    'ra': 'ra',
+    'filter': ('filter', JSONKeyType.STRING),
+    'time': ('time', JSONKeyType.STRING),
+    'mag_limit': ('mag_limit', JSONKeyType.NUMBER),
+}
+TASKS_SORT_DEFAULT = '-created'
+
+
+def sort_tasks(tasks, sort):
+    """Sort by the given key, in reverse if it is prefixed with a minus.
+
+    The tasks without corresponding value always go last.
+    """
+    if sort.removeprefix('-') not in TASKS_SORT:
+        sort = TASKS_SORT_DEFAULT
+
+    key = TASKS_SORT[sort.removeprefix('-')]
+
+    # Filtering may involve joins and DISTINCT, which restrict what we may sort by
+    tasks = models.Task.objects.filter(pk__in=tasks.order_by().values('pk'))
+
+    if isinstance(key, tuple):
+        name, types = key
+        tasks = tasks.alias(_sort_type=JSONKeyType('config', name))
+        key = Case(When(_sort_type__in=types, then=KeyTransform(name, 'config')), default=None)
+    elif isinstance(key, str):
+        key = F(key)
+
+    order = key.desc(nulls_last=True) if sort.startswith('-') else key.asc(nulls_last=True)
+
+    return tasks.order_by(order, '-id')
 
 
 def tasks(request, id=None):
@@ -212,17 +276,25 @@ def tasks(request, id=None):
 
         # Form actions
         if request.method == 'POST':
+            # Nothing may be changed without proper permissions, including the config.
+            # Duplicating is harmless for the task itself
+            action = request.POST.get('action')
+            if not context['user_may_submit'] and not (
+                    action == 'duplicate_task' and request.user.is_authenticated):
+                messages.error(request, f"Cannot perform action {action} on task {id} belonging to {task.user.username}")
+                return HttpResponseRedirect(request.path_info)
+
             # Handle forms
             form_type = request.POST.get('form_type')
             form = all_forms.get(form_type)
             if form and form.is_valid():
                 # Handle uploaded files, if any
-                if 'custom_template' in request.FILES:
+                if 'custom_template' in request.FILES and context['user_may_submit']:
                     views.handle_uploaded_file(request.FILES['custom_template'],
                                                os.path.join(task.path(), 'custom_template.fits'))
                     messages.info(request, "Custom template uploaded as custom_template.fits")
 
-                if form.has_changed() or True:
+                if context['user_may_submit']:
                     for name,value in form.cleaned_data.items():
                         # we do not want these to go to task.config
                         ignored_fields = [
@@ -243,8 +315,6 @@ def tasks(request, id=None):
                     return HttpResponseRedirect(reverse('task_mask', kwargs={'id': task.id, 'mode': 'template'}))
 
                 # Handle actions
-                action = request.POST.get('action')
-
                 if action == 'delete_task':
                     # Only owner or staff may delete the task
                     if task.can_delete(request.user):
@@ -288,11 +358,6 @@ def tasks(request, id=None):
                     messages.success(request, "Task duplicated as " + str(task.id))
 
                     return HttpResponseRedirect(reverse('tasks', kwargs={'id': task.id}))
-
-                # Ensure we have proper permissions for the rest of the actions
-                if not context['user_may_submit']:
-                    messages.error(request, "Cannot perform action " + action + " on task " + str(id) + " belonging to " + task.user.username)
-                    return HttpResponseRedirect(request.path_info)
 
                 if action == 'fix_image':
                     # TODO: move to async celery task?..
@@ -422,32 +487,59 @@ def tasks(request, id=None):
 
         return TemplateResponse(request, 'task.html', context=context)
     else:
+        # The page itself requests just the list when it is filtered, sorted etc
+        partial = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+
         if not request.user.is_authenticated:
-            return redirect_to_login(request.path)
+            if partial:
+                return HttpResponse("Not logged in", status=401)
+
+            return redirect_to_login(request.get_full_path())
 
         # List all tasks
         tasks, form = _get_filtered_tasks(request)
+        values = form.cleaned_data
+
+        visible = _get_visible_tasks(
+            request, show_shared=values.get('show_shared'), show_all=values.get('show_all'))
+
+        if not partial:
+            form.set_filters(Counter(
+                name for _,name in visible.order_by().values_list('pk', 'config__filter')
+                if name and isinstance(name, str)))
+
+        query, _ = utils.parse_keyword_query(values.get('query') or '')
+        ra0, dec0, sr0 = utils.resolve_coordinates(query)
+        if ra0 is not None and dec0 is not None:
+            context['center'] = {'ra': ra0, 'dec': dec0, 'sr': sr0}
+
+        sort = request.GET.get('sort', '')
 
         context['form'] = form
-
-        if request.method == 'GET' and form.is_valid():
-            query, _ = utils.parse_keyword_query(form.cleaned_data.get('query') or '')
-            if query:
-                ra0, dec0, sr0 = utils.resolve_coordinates(query)
-                if ra0 is not None and dec0 is not None:
-                    if sr0 is not None:
-                        messages.info(request, f"Looking for tasks inside {sr0:.2f} deg around {ra0:.4f} {dec0:+.4f}")
-                    else:
-                        messages.info(request, f"Looking for tasks covering {ra0:.4f} {dec0:+.4f}")
-
-        context['tasks'] = tasks.prefetch_related('groups')
+        context['tasks'] = tasks.select_related('user').prefetch_related('groups')
+        context['shown'] = tasks.count()
+        context['total'] = visible.count()
+        context['per_page'] = int(values.get('per_page') or 10)
+        context['sort'] = sort if sort.removeprefix('-') in TASKS_SORT else TASKS_SORT_DEFAULT
         context['shareable_groups'] = models.accessible_groups(request.user)
         # Groups the current user belongs to, used to flag badges for tasks
         # shared with groups the user is not a member of.
         context['user_group_ids'] = set(request.user.groups.values_list('id', flat=True))
-        context['referer'] = request.path + '?' + request.GET.urlencode();
 
-    return TemplateResponse(request, 'tasks.html', context=context)
+        response = TemplateResponse(
+            request, 'tasks_list.html' if partial else 'tasks.html', context=context)
+        # The same address is used for both, and they should not be mixed up by the browser
+        response['Vary'] = 'X-Requested-With, Cookie'
+
+        return response
+
+
+@login_required
+def tasks_matching(request):
+    """Return JSON with ids and names of all tasks matching the current filter."""
+    tasks, form = _get_filtered_tasks(request)
+
+    return JsonResponse({'tasks': list(tasks.values_list('pk', 'original_name'))})
 
 
 @login_required
@@ -485,12 +577,15 @@ def tasks_skymap_data(request):
     return JsonResponse({'tasks': result})
 
 
+@login_required
 def tasks_actions(request):
     form = forms.TasksActionsForm(request.POST)
 
     if request.method == 'POST':
         if form.is_valid():
-            task_ids = form.cleaned_data['tasks']
+            # Ids may also be joined with commas, as the number of form fields is limited
+            task_ids = [int(_) for value in form.cleaned_data['tasks']
+                        for _ in value.split(',') if _.isdecimal()]
             action = request.POST.get('action')
 
             # For bulk group sharing: resolve the selected groups once, scoped
@@ -503,15 +598,32 @@ def tasks_actions(request):
                 if not sel_groups:
                     messages.warning(request, "No groups selected")
                     return HttpResponseRedirect(form.cleaned_data['referer'])
-                group_count = 0
+            # Ids of the tasks that were actually acted upon
+            processed = []
 
             for id in task_ids:
-                task = get_object_or_404(models.Task, id=id)
+                # It may be gone since it was selected, which should not stop the rest
+                task = models.Task.objects.filter(id=id).first()
+                if task is None:
+                    messages.warning(request, f"Task {id} does not exist anymore")
+                    continue
+
+                if action == 'delete':
+                    if not task.can_delete(request.user):
+                        messages.error(request, f"Cannot delete task {id} belonging to {task.user.username}")
+                        continue
+
+                    log_action('task_delete', task=task, request=request,
+                               details={'original_name': task.original_name, 'access': 'web'})
+                    task.delete()
+                    processed.append(id)
+                    continue
+
+                if not task.can_edit(request.user):
+                    messages.error(request, f"Cannot modify task {id} belonging to {task.user.username}")
+                    continue
 
                 if group_action:
-                    if not task.can_edit(request.user):
-                        messages.error(request, "Cannot modify sharing for task " + str(id) + " belonging to " + task.user.username)
-                        continue
                     if action == 'add_to_groups':
                         task.groups.add(*sel_groups)
                     else:
@@ -519,36 +631,36 @@ def tasks_actions(request):
                     log_action('task_update', task=task, request=request,
                                details={'access': 'web', 'action': action,
                                         'groups': [_.name for _ in sel_groups]})
-                    group_count += 1
+                    processed.append(id)
 
-                if action == 'archive':
+                if action in ('archive', 'cleanup'):
+                    # Same as on the task page
+                    if task.celery_id is not None:
+                        messages.warning(request, f"Task {id} is already running")
+                        continue
+
                     task.celery_id = celery_tasks.task_cleanup.delay(task.id).id
-                    task.state = 'archive'
+                    if action == 'cleanup':
+                        task.config = {} # should we reset the config on cleanup?..
+                    task.state = action
                     task.save()
-                    log_action('task_archive', task=task, request=request, details={'access': 'web'})
-                    messages.success(request, "Started archiving for task " + str(id))
+                    log_action('task_' + action, task=task, request=request, details={'access': 'web'})
+                    processed.append(id)
 
-                if action == 'cleanup':
-                    task.celery_id = celery_tasks.task_cleanup.delay(task.id).id
-                    task.config = {} # should we reset the config on cleanup?..
-                    task.state = 'cleanup'
-                    task.save()
-                    log_action('task_cleanup', task=task, request=request, details={'access': 'web'})
-                    messages.success(request, "Started cleanup for task " + str(id))
+            if processed:
+                # Single message for all tasks, as there may be a lot of them
+                what = f"{len(processed)} task(s): {', '.join(str(_) for _ in processed)}"
 
-                if action == 'delete':
-                    if task.can_delete(request.user):
-                        log_action('task_delete', task=task, request=request,
-                                   details={'original_name': task.original_name, 'access': 'web'})
-                        task.delete()
-                        messages.success(request, "Task " + str(id ) + " is deleted")
-                    else:
-                        messages.error(request, "Cannot delete task " + str(id) + " belonging to " + task.user.username)
-
-            if group_action and group_count:
-                names = ", ".join(_.name for _ in sel_groups)
-                verb = "added to" if action == 'add_to_groups' else "removed from"
-                messages.success(request, f"{group_count} task(s) {verb} groups: {names}")
+                if group_action:
+                    names = ", ".join(_.name for _ in sel_groups)
+                    verb = "added to" if action == 'add_to_groups' else "removed from"
+                    messages.success(request, f"{len(processed)} task(s) {verb} groups: {names}")
+                elif action == 'archive':
+                    messages.success(request, "Started archiving for " + what)
+                elif action == 'cleanup':
+                    messages.success(request, "Started cleanup for " + what)
+                elif action == 'delete':
+                    messages.success(request, "Deleted " + what)
 
             return HttpResponseRedirect(form.cleaned_data['referer'])
 
@@ -675,6 +787,10 @@ def task_mask(request, id=None, mode='image'):
     task = get_object_or_404(models.Task, id=id)
     basepath = task.path()
 
+    if request.method == 'POST' and not task.can_edit(request.user):
+        messages.error(request, f"Cannot modify task {id} belonging to {task.user.username}")
+        return HttpResponseRedirect(reverse('tasks', kwargs={'id': task.id}))
+
     # Determine which files to use based on mode
     if mode == 'template':
         image_file = 'custom_template.fits'
@@ -741,6 +857,10 @@ def task_preprocess(request, id=None):
     """
     task = get_object_or_404(models.Task, id=id)
     basepath = task.path()
+
+    if request.method == 'POST' and not task.can_edit(request.user):
+        messages.error(request, f"Cannot modify task {id} belonging to {task.user.username}")
+        return HttpResponseRedirect(reverse('tasks', kwargs={'id': task.id}))
 
     image_path = os.path.join(basepath, 'image.fits')
     orig_path = os.path.join(basepath, 'image.orig.fits')
